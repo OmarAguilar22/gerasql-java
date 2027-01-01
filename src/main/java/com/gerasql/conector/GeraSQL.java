@@ -50,11 +50,20 @@ public final class GeraSQL implements AutoCloseable {
     private final SecretKeySpec delServidor;
     private long enviados;
     private long recibidos;
+    private boolean enTransaccion;
     private ByteBuffer sobra = ByteBuffer.allocate(0);
 
     // Las filas de un SELECT o, en lo demás, el mensaje del servidor.
     // INT llega como Integer, FLOAT como Double, BOOL como Boolean, BLOB como byte[] y lo demás como String
     public record Resultado(List<Map<String, Object>> filas, String mensaje) {
+    }
+
+    // La respuesta sin perder nada: el orden de las columnas, sus tipos y las que se llaman igual.
+    // columnas es null si no devolvió filas
+    record Tabla(List<Columna> columnas, List<Object[]> filas, String mensaje) {
+    }
+
+    record Columna(String nombre, String tipo) {
     }
 
     // El servidor rechazó la instrucción. La conexión sigue abierta
@@ -133,18 +142,59 @@ public final class GeraSQL implements AutoCloseable {
     }
 
     // Cada ? del SQL se sustituye por un valor, ya escapado
-    public synchronized Resultado query(String sql, Object... valores) throws IOException {
+    public Resultado query(String sql, Object... valores) throws IOException {
+
+        Tabla tabla = ejecutar(sql, valores);
+
+        if (tabla.columnas() == null) {
+            return new Resultado(List.of(), tabla.mensaje());
+        }
+
+        List<Map<String, Object>> filas = new ArrayList<>();
+
+        for (Object[] valoresFila : tabla.filas()) {
+
+            Map<String, Object> fila = new LinkedHashMap<>();
+
+            for (int i = 0; i < valoresFila.length; i++) {
+                fila.put(tabla.columnas().get(i).nombre(), valoresFila[i]);
+            }
+
+            filas.add(fila);
+        }
+
+        return new Resultado(filas, "");
+    }
+
+    synchronized Tabla ejecutar(String sql, Object... valores) throws IOException {
 
         String peticion = unir(sql, valores);
 
         try {
             enviar(peticion);
-            return leerResultado(recibir());
+            return leerTabla(recibir());
         } catch (IOException e) {
             // A medias, la siguiente consulta leería la respuesta de esta
             close();
             throw e;
         }
+    }
+
+    boolean enTransaccion() {
+        return enTransaccion;
+    }
+
+    boolean cerrada() {
+        return red.isClosed();
+    }
+
+    // En milisegundos; 0 es esperar siempre
+    int espera() throws IOException {
+        return red.getSoTimeout();
+    }
+
+    void setEspera(int milisegundos) throws IOException {
+        red.setSoTimeout(milisegundos);
     }
 
     // Cierra la conexión de red directamente: cerrar la de TLS puede bloquearse si el otro lado no lee
@@ -173,7 +223,7 @@ public final class GeraSQL implements AutoCloseable {
             partes.writeBytes(leerTexto());
         }
 
-        leer(1); // si hay una transacción abierta
+        enTransaccion = leer(1)[0] != 0;
         byte[] fin = leerTexto();
 
         if (clase == ERROR) {
@@ -245,6 +295,18 @@ public final class GeraSQL implements AutoCloseable {
         }
     }
 
+    static int parametros(String sql) {
+
+        String[] trozos = sql.split("'", -1);
+        int total = 0;
+
+        for (int i = 0; i < trozos.length; i += 2) {
+            total += (int) trozos[i].chars().filter(c -> c == '?').count();
+        }
+
+        return total;
+    }
+
     private static String unir(String sql, Object[] valores) {
 
         String[] trozos = sql.split("'", -1);
@@ -308,32 +370,33 @@ public final class GeraSQL implements AutoCloseable {
     }
 
     // Una línea por valor JSON: las columnas y las filas de un SELECT, o los mensajes de lo demás
-    private static Resultado leerResultado(String texto) {
+    private static Tabla leerTabla(String texto) {
 
         List<String> lineas = Arrays.stream(texto.split("\n")).filter(linea -> !linea.isEmpty()).toList();
 
         if (!texto.startsWith("[")) {
             StringBuilder mensaje = new StringBuilder();
             lineas.forEach(linea -> mensaje.append(cadena(linea)));
-            return new Resultado(List.of(), mensaje.toString());
+            return new Tabla(null, List.of(), mensaje.toString());
         }
 
-        List<List<String>> columnas = elementos(lineas.get(0)).stream().map(GeraSQL::elementos).toList();
-        List<Map<String, Object>> filas = new ArrayList<>();
+        List<Columna> columnas = elementos(lineas.get(0)).stream().map(GeraSQL::elementos)
+                .map(c -> new Columna(cadena(c.get(0)), cadena(c.get(1)))).toList();
+        List<Object[]> filas = new ArrayList<>();
 
         for (String linea : lineas.subList(1, lineas.size())) {
 
             List<String> valores = elementos(linea);
-            Map<String, Object> fila = new LinkedHashMap<>();
+            Object[] fila = new Object[valores.size()];
 
-            for (int i = 0; i < valores.size(); i++) {
-                fila.put(cadena(columnas.get(i).get(0)), convertir(valores.get(i), cadena(columnas.get(i).get(1))));
+            for (int k = 0; k < fila.length; k++) {
+                fila[k] = convertir(valores.get(k), columnas.get(k).tipo());
             }
 
             filas.add(fila);
         }
 
-        return new Resultado(filas, "");
+        return new Tabla(columnas, filas, "");
     }
 
     private static Object convertir(String valor, String tipo) {
