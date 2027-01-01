@@ -11,9 +11,18 @@ import java.sql.SQLWarning;
 import java.sql.Statement;
 import java.util.Properties;
 import java.util.concurrent.Executor;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 // java.sql.Connection
 final class Enlace {
+
+    // Un SELECT no cambia nada, salvo que use NEXTVAL
+    private static final Pattern LECTURA = Pattern.compile("[\\s(]*(SELECT|EXPLAIN|SHOW)\\b(?!.*\\bNEXTVAL\\b).*",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    // El servidor no lo conoce: bloquear filas es tomar el turno de escritura, abriendo la transacción
+    private static final Pattern FOR_UPDATE = Pattern.compile("\\s+FOR\\s+UPDATE(\\s+OF\\s+[\\w.,\\s]+)?[;\\s]*$", Pattern.CASE_INSENSITIVE);
 
     final Connection conexion = Puente.crear(Connection.class, this);
     final String url;
@@ -22,6 +31,7 @@ final class Enlace {
     private final GeraSQL db;
     private boolean autoCommit = true;
     private boolean soloLectura;
+    private int aislamiento = Connection.TRANSACTION_SERIALIZABLE;
 
     // El servidor deshizo la transacción por un error: confirmar lo que siga guardaría solo una parte
     private boolean revertida;
@@ -39,15 +49,21 @@ final class Enlace {
             throw new SQLException("La transacción se revirtió: llama a rollback", "25P02");
         }
 
-        // En GeraSQL, una transacción abierta hace esperar a las demás escrituras
-        if (!autoCommit && !soloLectura && !db.enTransaccion()) {
+        Matcher bloqueo = FOR_UPDATE.matcher(sql);
+        boolean bloquear = bloqueo.find();
+        String instruccion = bloquear ? sql.substring(0, bloqueo.start()) : sql;
+
+        // En GeraSQL, una transacción abierta hace esperar a las demás escrituras. Con READ COMMITTED se abre
+        // al escribir: lo leído antes puede haber cambiado
+        if (!autoCommit && !soloLectura && !db.enTransaccion()
+                && (aislamiento == Connection.TRANSACTION_SERIALIZABLE || bloquear || !LECTURA.matcher(sql).matches())) {
             enviar("BEGIN");
         }
 
         boolean abierta = db.enTransaccion();
 
         try {
-            return enviar(sql, valores);
+            return enviar(instruccion, valores);
         } catch (SQLException e) {
             revertida = !autoCommit && abierta && !db.enTransaccion();
             throw e;
@@ -217,13 +233,24 @@ final class Enlace {
         soloLectura = valor;
     }
 
-    // Solo hay una transacción de escritura a la vez
     int getTransactionIsolation() {
-        return Connection.TRANSACTION_SERIALIZABLE;
+        return aislamiento;
     }
 
     // JDBC permite dar un nivel más estricto que el pedido
-    void setTransactionIsolation(int nivel) {
+    void setTransactionIsolation(int nivel) throws SQLException {
+
+        if (db.enTransaccion()) {
+            throw new SQLException("No se puede cambiar con una transacción abierta", "25001");
+        }
+
+        aislamiento = switch (nivel) {
+            case Connection.TRANSACTION_READ_UNCOMMITTED, Connection.TRANSACTION_READ_COMMITTED ->
+                    Connection.TRANSACTION_READ_COMMITTED;
+            case Connection.TRANSACTION_REPEATABLE_READ, Connection.TRANSACTION_SERIALIZABLE ->
+                    Connection.TRANSACTION_SERIALIZABLE;
+            default -> throw new SQLException("Nivel de aislamiento no admitido: " + nivel);
+        };
     }
 
     int getHoldability() {

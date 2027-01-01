@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// java.sql.DatabaseMetaData, a partir de SHOW COLUMNS. Las claves foráneas y los índices no se pueden consultar
+// java.sql.DatabaseMetaData, a partir de SHOW COLUMNS, SHOW INDEXES y SHOW FOREIGN KEYS
 final class Metadatos {
 
     // El esquema de las tablas que no indican ninguno
@@ -52,11 +52,10 @@ final class Metadatos {
         for (Object[] fila : enlace.enviar("SHOW COLUMNS").filas()) {
 
             String completa = (String) fila[0];
-            int punto = completa.indexOf('.');
             posicion = completa.equals(anterior) ? posicion + 1 : 1;
             anterior = completa;
 
-            Columna columna = new Columna(punto < 0 ? PUBLICO : completa.substring(0, punto), completa.substring(punto + 1),
+            Columna columna = new Columna(esquema(completa), nombre(completa),
                     (String) fila[1], (String) fila[2], (Boolean) fila[3], (String) fila[4], (Integer) fila[5], posicion);
 
             if (coincide(columna.esquema(), esquema) && coincide(columna.tabla(), tabla)) {
@@ -65,6 +64,21 @@ final class Metadatos {
         }
 
         return salida;
+    }
+
+    private static String esquema(String completa) {
+        int punto = completa.indexOf('.');
+        return punto < 0 ? PUBLICO : completa.substring(0, punto);
+    }
+
+    private static String nombre(String completa) {
+        return completa.substring(completa.indexOf('.') + 1);
+    }
+
+    // Aquí tabla es un nombre, no un patrón. null vale para todas
+    private static boolean es(String completa, String esquema, String tabla) {
+        return (tabla == null || nombre(completa).equalsIgnoreCase(tabla))
+                && (esquema == null || esquema(completa).equalsIgnoreCase(esquema));
     }
 
     // Como LIKE, sin distinguir mayúsculas. null vale para todo
@@ -88,10 +102,11 @@ final class Metadatos {
         return Pattern.compile(regex.toString(), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(texto).matches();
     }
 
-    // Las columnas que empiezan por # son números
+    // Las columnas que empiezan por # son números, y por ?, verdadero o falso
     private static ResultSet tabla(String columnas, List<Object[]> filas) {
         return Puente.crear(ResultSet.class, new Cursor(new GeraSQL.Tabla(Arrays.stream(columnas.split(" "))
-                .map(c -> new GeraSQL.Columna(c.replace("#", ""), c.startsWith("#") ? "INT" : "TEXT")).toList(), filas, ""), null));
+                .map(c -> new GeraSQL.Columna(c.replaceFirst("^[#?]", ""),
+                        c.startsWith("#") ? "INT" : c.startsWith("?") ? "BOOL" : "TEXT")).toList(), filas, ""), null));
     }
 
     private static Object[] fila(Object... valores) {
@@ -148,7 +163,6 @@ final class Metadatos {
 
         List<Object[]> filas = new ArrayList<>();
 
-        // Aquí tabla es un nombre, no un patrón
         for (Columna c : columnas(null, null)) {
             if (c.clave() != null && c.tabla().equalsIgnoreCase(tabla) && (esquema == null || c.esquema().equalsIgnoreCase(esquema))) {
                 filas.add(fila(null, c.esquema(), c.tabla(), c.nombre(), c.clave(), null));
@@ -157,6 +171,64 @@ final class Metadatos {
 
         filas.sort(Comparator.comparing(f -> (String) f[3]));
         return tabla("TABLE_CAT TABLE_SCHEM TABLE_NAME COLUMN_NAME #KEY_SEQ PK_NAME", filas);
+    }
+
+    ResultSet getIndexInfo(String catalogo, String esquema, String tabla, boolean unicos, boolean aproximado) throws SQLException {
+
+        List<Object[]> filas = new ArrayList<>();
+
+        for (Object[] f : enlace.enviar("SHOW INDEXES").filas()) {
+            if (es((String) f[0], esquema, tabla) && (!unicos || (Boolean) f[2])) {
+                filas.add(fila(null, esquema((String) f[0]), nombre((String) f[0]), !(Boolean) f[2], null, f[1],
+                        (int) DatabaseMetaData.tableIndexOther, f[4], f[5], "A", null, null, null));
+            }
+        }
+
+        filas.sort(Comparator.comparing((Object[] f) -> (Boolean) f[3]).thenComparing(f -> (String) f[5])
+                .thenComparing(f -> (Integer) f[7]));
+        return tabla("TABLE_CAT TABLE_SCHEM TABLE_NAME ?NON_UNIQUE INDEX_QUALIFIER INDEX_NAME #TYPE #ORDINAL_POSITION"
+                + " COLUMN_NAME ASC_OR_DESC #CARDINALITY #PAGES FILTER_CONDITION", filas);
+    }
+
+    ResultSet getImportedKeys(String catalogo, String esquema, String tabla) throws SQLException {
+        return foraneas(null, null, esquema, tabla);
+    }
+
+    ResultSet getExportedKeys(String catalogo, String esquema, String tabla) throws SQLException {
+        return foraneas(esquema, tabla, null, null);
+    }
+
+    ResultSet getCrossReference(
+            String catalogo, String esquema, String tabla, String otroCatalogo, String otroEsquema, String otra
+    ) throws SQLException {
+        return foraneas(esquema, tabla, otroEsquema, otra);
+    }
+
+    // De las tablas que apuntan (hija) a las apuntadas (padre)
+    private ResultSet foraneas(String esquemaPadre, String padre, String esquemaHija, String hija) throws SQLException {
+
+        List<Object[]> filas = new ArrayList<>();
+
+        for (Object[] f : enlace.enviar("SHOW FOREIGN KEYS").filas()) {
+
+            String de = (String) f[0];
+            String hacia = (String) f[4];
+
+            if (es(hacia, esquemaPadre, padre) && es(de, esquemaHija, hija)) {
+                // En GeraSQL no tienen nombre
+                filas.add(fila(null, esquema(hacia), nombre(hacia), f[5], null, esquema(de), nombre(de), f[3], f[2],
+                        DatabaseMetaData.importedKeyNoAction,
+                        (Boolean) f[6] ? DatabaseMetaData.importedKeyCascade : DatabaseMetaData.importedKeyNoAction,
+                        nombre(de) + "_FK" + f[1], null, DatabaseMetaData.importedKeyNotDeferrable));
+            }
+        }
+
+        // Por la otra tabla: la apuntada, o la que apunta si se pidió por la apuntada
+        int otra = hija == null ? 5 : 1;
+        filas.sort(Comparator.comparing((Object[] f) -> (String) f[otra]).thenComparing(f -> (String) f[otra + 1])
+                .thenComparing(f -> (String) f[11]).thenComparing(f -> (Integer) f[8]));
+        return tabla("PKTABLE_CAT PKTABLE_SCHEM PKTABLE_NAME PKCOLUMN_NAME FKTABLE_CAT FKTABLE_SCHEM FKTABLE_NAME FKCOLUMN_NAME"
+                + " #KEY_SEQ #UPDATE_RULE #DELETE_RULE FK_NAME PK_NAME #DEFERRABILITY", filas);
     }
 
     ResultSet getSchemas() throws SQLException {
@@ -182,7 +254,7 @@ final class Metadatos {
     }
 
     boolean supportsTransactionIsolationLevel(int nivel) {
-        return nivel == Connection.TRANSACTION_SERIALIZABLE;
+        return nivel == Connection.TRANSACTION_SERIALIZABLE || nivel == Connection.TRANSACTION_READ_COMMITTED;
     }
 
     boolean supportsResultSetType(int tipo) {
