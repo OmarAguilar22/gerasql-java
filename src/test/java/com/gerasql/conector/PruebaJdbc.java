@@ -22,6 +22,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.Properties;
 import java.util.TimeZone;
 import java.util.UUID;
@@ -273,7 +275,7 @@ public class PruebaJdbc {
             s.executeUpdate("INSERT INTO cuentas VALUES (7)");
             comprobar(6, contar(c));
             comprobar(5, contar(otra));
-            falla("transacción abierta", () -> c.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE));
+            falla("transacción abierta", () -> c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED));
             c.rollback();
             comprobar(5, contar(c));
 
@@ -287,7 +289,24 @@ public class PruebaJdbc {
             // FOR UPDATE también
             s.executeQuery("SELECT id FROM cuentas WHERE id = 2 FOR UPDATE");
             falla("transacción abierta", () -> c.setReadOnly(true));
-            c.commit();
+
+            // Otra conexión puede cambiar otra fila, pero esa no
+            try (Statement o = otra.createStatement()) {
+                comprobar(1, o.executeUpdate("UPDATE cuentas SET id = 60 WHERE id = 6"));
+                comprobar(1, o.executeUpdate("UPDATE cuentas SET id = 6 WHERE id = 60"));
+
+                CompletableFuture<Integer> espera = CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return o.executeUpdate("UPDATE cuentas SET id = 2 WHERE id = 2");
+                    } catch (SQLException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+                Thread.sleep(500);
+                comprobar(false, espera.isDone());
+                c.commit();
+                comprobar(1, espera.get(5, TimeUnit.SECONDS));
+            }
 
             // Lo que devuelve filas también cuenta como escritura
             comprobar(true, s.executeQuery("DELETE FROM cuentas RETURNING id").next());
@@ -295,7 +314,7 @@ public class PruebaJdbc {
             c.rollback();
             comprobar(5, contar(c));
 
-            c.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
+            falla("READ COMMITTED", () -> c.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE));
             c.setAutoCommit(true);
         }
     }
