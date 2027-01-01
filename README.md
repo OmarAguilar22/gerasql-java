@@ -14,7 +14,7 @@ Y en el `pom.xml` de tu aplicación:
 <dependency>
     <groupId>com.gerasql</groupId>
     <artifactId>gerasql-java</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
 </dependency>
 ```
 
@@ -39,7 +39,7 @@ try (GeraSQL db = GeraSQL.conectar("192.168.0.10", 5454, System.getenv("HUELLA")
 
 | GeraSQL | Java |
 |---|---|
-| `INT`, `FLOAT`, `BOOL` | `Integer`, `Double`, `Boolean` |
+| `INT`, `BIGINT`, `FLOAT`, `BOOL` | `Integer`, `Long`, `Double`, `Boolean` |
 | `JSON` | `String` con el JSON |
 | `BLOB` | `byte[]` |
 | `DECIMAL`, fechas, `UUID` y `TEXT` | `String`. Para operar: `new BigDecimal(texto)` |
@@ -109,8 +109,8 @@ List<Cliente> clientes = em.createQuery(q).setMaxResults(10).getResultList();
 
 - Usa `READ_COMMITTED`, como en el ejemplo de HikariCP. Si no, cada transacción ocupa el turno de escritura desde la primera lectura.
 - `GenerationType.IDENTITY` y `SEQUENCE` funcionan. Evita `TABLE`: pide el número por otra conexión y puede quedarse esperando a la tuya.
-- **`Long` se guarda como `INT`**, el único entero de GeraSQL. Un número mayor que 2147483647 falla al guardarse.
-- `hbm2ddl.auto=update` crea las tablas que falten, pero no añade columnas a las que ya existen.
+- **`Long` se guarda como `BIGINT`**: hace falta un servidor GeraSQL que lo tenga. En las tablas creadas con la versión 0.3.0 la columna sigue siendo `INT`, y un número mayor que 2147483647 falla al guardarse.
+- `hbm2ddl.auto=update` crea las tablas y las columnas que falten. No cambia el tipo de una columna ni borra las que sobran.
 - No hay funciones para sacar partes de una fecha, como `year(...)`, ni para redondear, ni funciones de ventana.
 
 ## DBeaver

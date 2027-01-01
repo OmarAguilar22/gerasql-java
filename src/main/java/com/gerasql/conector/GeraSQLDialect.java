@@ -57,8 +57,8 @@ public class GeraSQLDialect extends Dialect {
     @Override
     protected String columnType(int tipo) {
         return switch (tipo) {
-            // No hay enteros de 64 bits: un Long que no cabe en INT falla al guardarse
-            case SqlTypes.TINYINT, SqlTypes.SMALLINT, SqlTypes.INTEGER, SqlTypes.BIGINT -> "int";
+            case SqlTypes.TINYINT, SqlTypes.SMALLINT, SqlTypes.INTEGER -> "int";
+            case SqlTypes.BIGINT -> "bigint";
             case SqlTypes.BIT, SqlTypes.BOOLEAN -> "bool";
             case SqlTypes.FLOAT, SqlTypes.REAL, SqlTypes.DOUBLE -> "float";
             case SqlTypes.NUMERIC, SqlTypes.DECIMAL -> "decimal($p,$s)";
@@ -186,7 +186,7 @@ public class GeraSQLDialect extends Dialect {
 
             @Override
             public String getIdentityColumnString(int tipo) {
-                return "serial";
+                return tipo == SqlTypes.BIGINT ? "bigserial" : "serial";
             }
         };
     }

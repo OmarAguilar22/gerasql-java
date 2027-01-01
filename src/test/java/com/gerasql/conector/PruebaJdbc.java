@@ -88,6 +88,24 @@ public class PruebaJdbc {
             falla("No existe el parámetro 3", () -> p.setInt(3, 1));
         }
 
+        try (Statement otra = c.createStatement()) {
+            otra.execute("CREATE TABLE enormes (id BIGSERIAL PRIMARY KEY, n BIGINT)");
+            otra.executeUpdate("INSERT INTO enormes (n) VALUES (9223372036854775807), (-9223372036854775808), (NULL)");
+            ResultSet r = otra.executeQuery("SELECT n, id FROM enormes ORDER BY id");
+            comprobar(java.sql.Types.BIGINT, r.getMetaData().getColumnType(1));
+            comprobar("java.lang.Long", r.getMetaData().getColumnClassName(1));
+            comprobar(true, r.next());
+            comprobar(Long.MAX_VALUE, r.getObject(1));
+            comprobar(1, r.getInt(2));
+            falla("rango", () -> r.getInt(1));
+            comprobar(true, r.next());
+            comprobar(Long.MIN_VALUE, r.getLong(1));
+            comprobar(true, r.next());
+            comprobar(0L, r.getLong(1));
+            comprobar(true, r.wasNull());
+            otra.execute("DROP TABLE enormes");
+        }
+
         try (PreparedStatement p = c.prepareStatement("INSERT INTO personas (nombre) VALUES (?)", new String[]{"id"})) {
             p.setString(1, "RETURNING");
             p.executeUpdate();
