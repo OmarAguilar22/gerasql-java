@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 public final class Driver implements java.sql.Driver {
 
     static final int MAYOR = 0;
-    static final int MENOR = 2;
+    static final int MENOR = 3;
 
     private static final Pattern DIRECCION = Pattern.compile("(jdbc:gerasql://([^:/?]+)(?::(\\d{1,5}))?)/?(?:\\?(.*))?");
     private static final String[] PROPIEDADES = {"user", "password", "huella", "claveDeRed"};

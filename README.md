@@ -14,7 +14,7 @@ Y en el `pom.xml` de tu aplicación:
 <dependency>
     <groupId>com.gerasql</groupId>
     <artifactId>gerasql-java</artifactId>
-    <version>0.2.0</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
@@ -69,13 +69,53 @@ try (Connection c = DriverManager.getConnection("jdbc:gerasql://192.168.0.10:545
 ```
 
 - Si un programa solo deja escribir la dirección, `huella` y `claveDeRed` pueden ir en ella: `jdbc:gerasql://HOST:5454?huella=...&claveDeRed=...`. Ten cuidado: las direcciones suelen acabar en los registros.
-- **Transacciones:** con `setAutoCommit(false)`, la primera instrucción abre una transacción. En GeraSQL solo escribe una a la vez, y las demás esperan hasta `commit` o `rollback`. Si solo vas a leer, usa `setReadOnly(true)` y no harás esperar a nadie.
+- **Transacciones:** con `setAutoCommit(false)`, la primera instrucción abre una transacción. En GeraSQL solo escribe una a la vez, y las demás esperan hasta `commit` o `rollback`. Para que las lecturas no ocupen ese turno, usa `setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED)`: la transacción se abre con la primera escritura o con `FOR UPDATE`. A cambio, lo leído antes puede haber cambiado. Si solo vas a leer, `setReadOnly(true)`.
 - **Claves generadas:** usan `INSERT ... RETURNING`, así que hace falta permiso de `SELECT` en la tabla. Pide las columnas por su nombre, con `getInt("id")`: sin indicar cuáles quieres, llegan todas.
-- **Metadatos:** tablas, columnas, claves primarias y esquemas. El servidor no informa de las claves foráneas ni de los índices.
+- **Metadatos:** tablas, columnas, claves primarias y foráneas, índices y esquemas.
 - **No admite** `CallableStatement`, `Blob`, `Clob`, `Savepoint`, resultados que se recorran hacia atrás ni `setQueryTimeout`. Responde con `SQLFeatureNotSupportedException`.
 - Las filas de un resultado llegan todas juntas: en tablas grandes, usa `LIMIT`.
-- Hibernate necesita además un dialecto, que no está hecho.
-- Necesita un servidor de GeraSQL con `RETURNING` y `SHOW COLUMNS`.
+- Necesita un servidor de GeraSQL con `RETURNING`, `SHOW INDEXES` y `SHOW FOREIGN KEYS`.
+
+### HikariCP
+
+```java
+HikariConfig config = new HikariConfig();
+config.setJdbcUrl("jdbc:gerasql://192.168.0.10:5454");
+config.setUsername("ana");
+config.setPassword(System.getenv("CLAVE"));
+config.addDataSourceProperty("huella", System.getenv("HUELLA"));
+config.addDataSourceProperty("claveDeRed", System.getenv("CLAVE_DE_RED"));
+config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
+```
+
+## Usar con Hibernate y Criteria
+
+Funciona con Hibernate 6.6 y 7.4, también con la API Criteria. Añade `hibernate-core` a tu proyecto e indica el dialecto:
+
+```properties
+hibernate.dialect=com.gerasql.conector.GeraSQLDialect
+```
+
+```java
+CriteriaBuilder cb = em.getCriteriaBuilder();
+CriteriaQuery<Cliente> q = cb.createQuery(Cliente.class);
+Root<Cliente> c = q.from(Cliente.class);
+
+q.where(cb.like(cb.lower(c.get("nombre")), "an%"), cb.isNotEmpty(c.get("pedidos")))
+        .orderBy(cb.asc(c.get("nombre")));
+
+List<Cliente> clientes = em.createQuery(q).setMaxResults(10).getResultList();
+```
+
+- Usa `READ_COMMITTED`, como en el ejemplo de HikariCP. Si no, cada transacción ocupa el turno de escritura desde la primera lectura.
+- `GenerationType.IDENTITY` y `SEQUENCE` funcionan. Evita `TABLE`: pide el número por otra conexión y puede quedarse esperando a la tuya.
+- **`Long` se guarda como `INT`**, el único entero de GeraSQL. Un número mayor que 2147483647 falla al guardarse.
+- `hbm2ddl.auto=update` crea las tablas que falten, pero no añade columnas a las que ya existen.
+- No hay funciones para sacar partes de una fecha, como `year(...)`, ni para redondear, ni funciones de ventana.
+
+## DBeaver
+
+Crea un driver nuevo en *Base de datos > Administrador de controladores*, con el `.jar` de `target`, la clase `com.gerasql.conector.Driver` y la URL `jdbc:gerasql://{host}[:{port}]`. Pon `huella` y `claveDeRed` en las propiedades del driver. Todavía no está probado.
 
 ## Probar
 
@@ -85,5 +125,7 @@ Las pruebas necesitan un servidor de verdad. Compila antes este proyecto con `mv
 java -cp "target/classes;target/test-classes" com.gerasql.ConectorCheck java -cp "../gerasql-java/target/classes;../gerasql-java/target/test-classes" com.gerasql.conector.Prueba
 java -cp "target/classes;target/test-classes" com.gerasql.ConectorCheck java -cp "../gerasql-java/target/classes;../gerasql-java/target/test-classes" com.gerasql.conector.PruebaJdbc
 ```
+
+`PruebaHibernate` se ejecuta igual, añadiendo Hibernate y HikariCP al classpath: `mvn dependency:copy-dependencies` los deja en `target/dependency`.
 
 En Linux y macOS, el separador es `:` en vez de `;`.

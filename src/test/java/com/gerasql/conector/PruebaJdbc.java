@@ -244,6 +244,40 @@ public class PruebaJdbc {
                 comprobar(1, o.executeUpdate("INSERT INTO cuentas VALUES (5)"));
             }
             c.setReadOnly(false);
+
+            // Con READ COMMITTED, leer tampoco hace esperar, y se ve lo que confirman los demás
+            c.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+            comprobar(4, contar(c));
+            try (Statement o = otra.createStatement()) {
+                comprobar(1, o.executeUpdate("INSERT INTO cuentas VALUES (6)"));
+            }
+            comprobar(5, contar(c));
+            s.executeUpdate("INSERT INTO cuentas VALUES (7)");
+            comprobar(6, contar(c));
+            comprobar(5, contar(otra));
+            falla("transacción abierta", () -> c.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE));
+            c.rollback();
+            comprobar(5, contar(c));
+
+            // NEXTVAL escribe, así que abre la transacción
+            s.executeUpdate("CREATE SEQUENCE folio");
+            c.commit();
+            s.executeQuery("SELECT NEXTVAL('folio')");
+            falla("transacción abierta", () -> c.setReadOnly(true));
+            c.commit();
+
+            // FOR UPDATE también
+            s.executeQuery("SELECT id FROM cuentas WHERE id = 2 FOR UPDATE");
+            falla("transacción abierta", () -> c.setReadOnly(true));
+            c.commit();
+
+            // Lo que devuelve filas también cuenta como escritura
+            comprobar(true, s.executeQuery("DELETE FROM cuentas RETURNING id").next());
+            comprobar(0, contar(c));
+            c.rollback();
+            comprobar(5, contar(c));
+
+            c.setTransactionIsolation(Connection.TRANSACTION_SERIALIZABLE);
             c.setAutoCommit(true);
         }
     }
@@ -265,6 +299,16 @@ public class PruebaJdbc {
         comprobar(List.of("id.4.null.NO.YES.1", "nombre.12.40.NO.NO.2", "saldo.3.10.YES.NO.3"), leer(
                 m.getColumns(null, "PUBLIC", "personas", null),
                 "COLUMN_NAME", "DATA_TYPE", "COLUMN_SIZE", "IS_NULLABLE", "IS_AUTOINCREMENT", "ORDINAL_POSITION"));
+        s.executeUpdate("CREATE TABLE ventas.notas (id INT, p INT, n INT, FOREIGN KEY (n, p) REFERENCES ventas.lineas (numero, pedido) ON DELETE CASCADE)");
+        s.executeUpdate("CREATE INDEX por_id ON ventas.notas (id)");
+        List<String> claves = List.of("LINEAS.numero.NOTAS.n.1.0", "LINEAS.pedido.NOTAS.p.2.0");
+        String[] campos = {"PKTABLE_NAME", "PKCOLUMN_NAME", "FKTABLE_NAME", "FKCOLUMN_NAME", "KEY_SEQ", "DELETE_RULE"};
+        comprobar(claves, leer(m.getImportedKeys(null, "VENTAS", "NOTAS"), campos));
+        comprobar(claves, leer(m.getExportedKeys(null, "VENTAS", "LINEAS"), campos));
+        comprobar(List.of(), leer(m.getExportedKeys(null, "VENTAS", "NOTAS"), campos));
+        // La clave foránea también crea el suyo
+        comprobar(List.of("true.1.n", "true.2.p", "true.1.id"), leer(m.getIndexInfo(null, "VENTAS", "NOTAS", false, true), "NON_UNIQUE", "ORDINAL_POSITION", "COLUMN_NAME"));
+        comprobar(List.of(), leer(m.getIndexInfo(null, "VENTAS", "NOTAS", true, true), "INDEX_NAME"));
         comprobar(List.of("numero.1", "pedido.2"), leer(m.getPrimaryKeys(null, "VENTAS", "LINEAS"), "COLUMN_NAME", "KEY_SEQ"));
     }
 
