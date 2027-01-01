@@ -1,26 +1,24 @@
+<p align="center"><b>English</b> · <a href="https://github.com/OmarAguilar22/gerasql-java/blob/master/README.es.md">Español</a></p>
+
 # gerasql-java
 
-Conector de GeraSQL para Java 17 o posterior. No tiene dependencias.
+GeraSQL connector for Java 17 or later. It has no dependencies.
 
-## Instalar
+## Install
 
-```
-mvn install
-```
-
-Y en el `pom.xml` de tu aplicación:
+In your application's `pom.xml`:
 
 ```xml
 <dependency>
-    <groupId>com.gerasql</groupId>
+    <groupId>io.github.omaraguilar22</groupId>
     <artifactId>gerasql-java</artifactId>
     <version>0.5.0</version>
 </dependency>
 ```
 
-## Usar
+## Use
 
-El servidor debe estar en marcha y escuchando por red. La huella la muestra al arrancar, y la clave de red está en su archivo `llave.red`. No escribas la clave ni la contraseña en el código.
+The server must be running and listening on the network. It shows the fingerprint (`huella`) when it starts, and the network key is in its `llave.red` file. Do not write the key or the password in your code.
 
 ```java
 import com.gerasql.conector.GeraSQL;
@@ -32,22 +30,22 @@ try (GeraSQL db = GeraSQL.conectar("192.168.0.10", 5454, System.getenv("HUELLA")
 }
 ```
 
-- Pasa los valores con `?`, sin comillas. **No pegues en el SQL datos escritos por un usuario:** permitiría una inyección SQL.
-- `query` devuelve las `filas()` de un `SELECT` o, en lo demás, el `mensaje()` del servidor.
-- Si dos columnas se llaman igual, solo queda la última: usa `AS`.
-- Una conexión atiende una consulta a la vez; las demás esperan su turno.
+- Pass values with `?`, without quotes. **Do not paste user input into the SQL:** it would allow SQL injection.
+- `query` returns the rows of a `SELECT`, with `filas()`, or, for anything else, the server's message, with `mensaje()`.
+- If two columns have the same name, only the last one is kept: use `AS`.
+- A connection handles one query at a time; the others wait their turn.
 
 | GeraSQL | Java |
 |---|---|
 | `INT`, `BIGINT`, `FLOAT`, `BOOL` | `Integer`, `Long`, `Double`, `Boolean` |
-| `JSON` | `String` con el JSON |
+| `JSON` | `String` with the JSON |
 | `BLOB` | `byte[]` |
-| `DECIMAL`, fechas, `UUID` y `TEXT` | `String`. Para operar: `new BigDecimal(texto)` |
+| `DECIMAL`, dates, `UUID` and `TEXT` | `String`. For arithmetic: `new BigDecimal(text)` |
 | `NULL` | `null` |
 
-## Usar con JDBC
+## Use with JDBC
 
-El conector también es un driver JDBC. Sirve para el código que ya usa `java.sql`:
+The connector is also a JDBC driver. It works for code that already uses `java.sql`:
 
 ```java
 Properties datos = new Properties();
@@ -68,13 +66,13 @@ try (Connection c = DriverManager.getConnection("jdbc:gerasql://192.168.0.10:545
 }
 ```
 
-- Si un programa solo deja escribir la dirección, `huella` y `claveDeRed` pueden ir en ella: `jdbc:gerasql://HOST:5454?huella=...&claveDeRed=...`. Ten cuidado: las direcciones suelen acabar en los registros.
-- **Transacciones:** con `setAutoCommit(false)`, la primera escritura abre una transacción. Dos transacciones pueden escribir a la vez si cambian filas distintas; si es la misma, la segunda espera. El único nivel es `READ_COMMITTED`: lo que leíste puede cambiar antes de que escribas. Para evitarlo, lee con `SELECT ... FOR UPDATE`. Pedir `REPEATABLE_READ` o `SERIALIZABLE` da un error.
-- **Claves generadas:** usan `INSERT ... RETURNING`, así que hace falta permiso de `SELECT` en la tabla. Pide las columnas por su nombre, con `getInt("id")`: sin indicar cuáles quieres, llegan todas.
-- **Metadatos:** tablas, columnas, claves primarias y foráneas, índices y esquemas.
-- **No admite** `CallableStatement`, `Blob`, `Clob`, `Savepoint`, resultados que se recorran hacia atrás ni `setQueryTimeout`. Responde con `SQLFeatureNotSupportedException`.
-- Las filas de un resultado llegan todas juntas: en tablas grandes, usa `LIMIT`.
-- Necesita un servidor de GeraSQL que tenga `SELECT ... FOR UPDATE`. **Actualiza los dos a la vez:** la versión 0.4.0 o anterior no bloquea las filas con un servidor nuevo, aunque uses `FOR UPDATE`.
+- If a program only lets you enter the URL, `huella` and `claveDeRed` can go in it: `jdbc:gerasql://HOST:5454?huella=...&claveDeRed=...`. Be careful: URLs often end up in logs.
+- **Transactions:** with `setAutoCommit(false)`, the first write opens a transaction. Two transactions can write at the same time if they change different rows; if it is the same row, the second one waits. The only level is `READ_COMMITTED`: what you read can change before you write. To prevent that, read with `SELECT ... FOR UPDATE`. Asking for `REPEATABLE_READ` or `SERIALIZABLE` raises an error.
+- **Generated keys:** they use `INSERT ... RETURNING`, so you need `SELECT` permission on the table. Ask for the columns by name, with `getInt("id")`: if you do not say which ones you want, you get them all.
+- **Metadata:** tables, columns, primary and foreign keys, indexes and schemas.
+- **Not supported:** `CallableStatement`, `Blob`, `Clob`, `Savepoint`, results that scroll backwards and `setQueryTimeout`. They throw `SQLFeatureNotSupportedException`.
+- All the rows of a result arrive at once: on large tables, use `LIMIT`.
+- It needs a GeraSQL server that has `SELECT ... FOR UPDATE`. **Update both at the same time:** version 0.4.0 or earlier does not lock the rows with a new server, even if you use `FOR UPDATE`.
 
 ### HikariCP
 
@@ -88,9 +86,9 @@ config.addDataSourceProperty("claveDeRed", System.getenv("CLAVE_DE_RED"));
 config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
 ```
 
-## Usar con Hibernate y Criteria
+## Use with Hibernate and Criteria
 
-Funciona con Hibernate 6.6 y 7.4, también con la API Criteria. Añade `hibernate-core` a tu proyecto e indica el dialecto:
+It works with Hibernate 6.6 and 7.4, including the Criteria API. Add `hibernate-core` to your project and set the dialect:
 
 ```properties
 hibernate.dialect=com.gerasql.conector.GeraSQLDialect
@@ -107,25 +105,29 @@ q.where(cb.like(cb.lower(c.get("nombre")), "an%"), cb.isNotEmpty(c.get("pedidos"
 List<Cliente> clientes = em.createQuery(q).setMaxResults(10).getResultList();
 ```
 
-- Si dos usuarios pueden cambiar lo mismo, añade `@Version` a la entidad o léela con `LockModeType.PESSIMISTIC_WRITE`. Si no, el último en guardar pisa al otro.
-- `GenerationType.IDENTITY` y `SEQUENCE` funcionan. Evita `TABLE`: pide el número por otra conexión y puede quedarse esperando a la tuya.
-- **`Long` se guarda como `BIGINT`**: hace falta un servidor GeraSQL que lo tenga. En las tablas creadas con la versión 0.3.0 la columna sigue siendo `INT`, y un número mayor que 2147483647 falla al guardarse.
-- `hbm2ddl.auto=update` crea las tablas y las columnas que falten. No cambia el tipo de una columna ni borra las que sobran.
-- No hay funciones para sacar partes de una fecha, como `year(...)`, ni para redondear, ni funciones de ventana.
+- If two users can change the same thing, add `@Version` to the entity or read it with `LockModeType.PESSIMISTIC_WRITE`. Otherwise, the last one to save overwrites the other.
+- `GenerationType.IDENTITY` and `SEQUENCE` work. Avoid `TABLE`: it asks for the number on another connection and can get stuck waiting for yours.
+- **`Long` is stored as `BIGINT`**: you need a GeraSQL server that has it. In tables created with version 0.3.0 the column is still `INT`, and saving a number above 2147483647 fails.
+- `hbm2ddl.auto=update` creates the missing tables and columns. It does not change a column's type or drop the extra ones.
+- There are no functions to extract parts of a date, such as `year(...)`, no rounding functions and no window functions.
 
 ## DBeaver
 
-Crea un driver nuevo en *Base de datos > Administrador de controladores*, con el `.jar` de `target`, la clase `com.gerasql.conector.Driver` y la URL `jdbc:gerasql://{host}[:{port}]`. Pon `huella` y `claveDeRed` en las propiedades del driver. Todavía no está probado.
+Create a new driver in *Database > Driver Manager*, with the `.jar` from `target`, the class `com.gerasql.conector.Driver` and the URL `jdbc:gerasql://{host}[:{port}]`. Put `huella` and `claveDeRed` in the driver properties. Not tested yet.
 
-## Probar
+## Test
 
-Las pruebas necesitan un servidor de verdad. Compila antes este proyecto con `mvn test-compile`. Desde la carpeta de GeraSQL, ya compilado:
+The tests need a real server. First build this project with `mvn test-compile`. From the GeraSQL folder, already compiled:
 
 ```
 java -cp "target/classes;target/test-classes" com.gerasql.ConectorCheck java -cp "../gerasql-java/target/classes;../gerasql-java/target/test-classes" com.gerasql.conector.Prueba
 java -cp "target/classes;target/test-classes" com.gerasql.ConectorCheck java -cp "../gerasql-java/target/classes;../gerasql-java/target/test-classes" com.gerasql.conector.PruebaJdbc
 ```
 
-`PruebaHibernate` se ejecuta igual, añadiendo Hibernate y HikariCP al classpath: `mvn dependency:copy-dependencies` los deja en `target/dependency`.
+`PruebaHibernate` runs the same way, adding Hibernate and HikariCP to the classpath: `mvn dependency:copy-dependencies` puts them in `target/dependency`.
 
-En Linux y macOS, el separador es `:` en vez de `;`.
+On Linux and macOS, the separator is `:` instead of `;`.
+
+## License
+
+[MIT](https://github.com/OmarAguilar22/gerasql-java/blob/master/LICENSE): anyone can use, modify and distribute it.
