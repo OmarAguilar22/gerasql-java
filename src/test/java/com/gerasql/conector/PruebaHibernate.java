@@ -431,6 +431,14 @@ public class PruebaHibernate {
             comprobar(0, em.createQuery(otro).executeUpdate());
         });
 
+        // Bloquear lo que trae otra entidad: genera un JOIN con FOR UPDATE
+        en(em -> {
+            Long id = em.createQuery("select min(p.id) from Pedido p", Long.class).getSingleResult();
+            comprobar(id, em.find(Pedido.class, id, LockModeType.PESSIMISTIC_WRITE).id);
+            comprobar(1, em.createQuery("from Pedido p join fetch p.cliente where p.id = :id", Pedido.class).setParameter("id", id)
+                    .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().size());
+        });
+
         en(em -> em.find(Cliente.class, 2L).nombre = "Luisa");
         en(em -> {
             comprobar("Luisa", em.find(Cliente.class, 2L, LockModeType.PESSIMISTIC_WRITE).nombre);

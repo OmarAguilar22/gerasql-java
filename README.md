@@ -14,7 +14,7 @@ Y en el `pom.xml` de tu aplicación:
 <dependency>
     <groupId>com.gerasql</groupId>
     <artifactId>gerasql-java</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
 </dependency>
 ```
 
@@ -69,12 +69,12 @@ try (Connection c = DriverManager.getConnection("jdbc:gerasql://192.168.0.10:545
 ```
 
 - Si un programa solo deja escribir la dirección, `huella` y `claveDeRed` pueden ir en ella: `jdbc:gerasql://HOST:5454?huella=...&claveDeRed=...`. Ten cuidado: las direcciones suelen acabar en los registros.
-- **Transacciones:** con `setAutoCommit(false)`, la primera instrucción abre una transacción. En GeraSQL solo escribe una a la vez, y las demás esperan hasta `commit` o `rollback`. Para que las lecturas no ocupen ese turno, usa `setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED)`: la transacción se abre con la primera escritura o con `FOR UPDATE`. A cambio, lo leído antes puede haber cambiado. Si solo vas a leer, `setReadOnly(true)`.
+- **Transacciones:** con `setAutoCommit(false)`, la primera escritura abre una transacción. Dos transacciones pueden escribir a la vez si cambian filas distintas; si es la misma, la segunda espera. El único nivel es `READ_COMMITTED`: lo que leíste puede cambiar antes de que escribas. Para evitarlo, lee con `SELECT ... FOR UPDATE`. Pedir `REPEATABLE_READ` o `SERIALIZABLE` da un error.
 - **Claves generadas:** usan `INSERT ... RETURNING`, así que hace falta permiso de `SELECT` en la tabla. Pide las columnas por su nombre, con `getInt("id")`: sin indicar cuáles quieres, llegan todas.
 - **Metadatos:** tablas, columnas, claves primarias y foráneas, índices y esquemas.
 - **No admite** `CallableStatement`, `Blob`, `Clob`, `Savepoint`, resultados que se recorran hacia atrás ni `setQueryTimeout`. Responde con `SQLFeatureNotSupportedException`.
 - Las filas de un resultado llegan todas juntas: en tablas grandes, usa `LIMIT`.
-- Necesita un servidor de GeraSQL con `RETURNING`, `SHOW INDEXES` y `SHOW FOREIGN KEYS`.
+- Necesita un servidor de GeraSQL que tenga `SELECT ... FOR UPDATE`. **Actualiza los dos a la vez:** la versión 0.4.0 o anterior no bloquea las filas con un servidor nuevo, aunque uses `FOR UPDATE`.
 
 ### HikariCP
 
@@ -107,7 +107,7 @@ q.where(cb.like(cb.lower(c.get("nombre")), "an%"), cb.isNotEmpty(c.get("pedidos"
 List<Cliente> clientes = em.createQuery(q).setMaxResults(10).getResultList();
 ```
 
-- Usa `READ_COMMITTED`, como en el ejemplo de HikariCP. Si no, cada transacción ocupa el turno de escritura desde la primera lectura.
+- Si dos usuarios pueden cambiar lo mismo, añade `@Version` a la entidad o léela con `LockModeType.PESSIMISTIC_WRITE`. Si no, el último en guardar pisa al otro.
 - `GenerationType.IDENTITY` y `SEQUENCE` funcionan. Evita `TABLE`: pide el número por otra conexión y puede quedarse esperando a la tuya.
 - **`Long` se guarda como `BIGINT`**: hace falta un servidor GeraSQL que lo tenga. En las tablas creadas con la versión 0.3.0 la columna sigue siendo `INT`, y un número mayor que 2147483647 falla al guardarse.
 - `hbm2ddl.auto=update` crea las tablas y las columnas que falten. No cambia el tipo de una columna ni borra las que sobran.

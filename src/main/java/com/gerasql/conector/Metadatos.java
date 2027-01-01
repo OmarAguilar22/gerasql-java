@@ -254,7 +254,7 @@ final class Metadatos {
     }
 
     boolean supportsTransactionIsolationLevel(int nivel) {
-        return nivel == Connection.TRANSACTION_SERIALIZABLE || nivel == Connection.TRANSACTION_READ_COMMITTED;
+        return nivel == Connection.TRANSACTION_READ_COMMITTED;
     }
 
     boolean supportsResultSetType(int tipo) {
@@ -270,7 +270,7 @@ final class Metadatos {
     }
 
     int getDefaultTransactionIsolation() {
-        return Connection.TRANSACTION_SERIALIZABLE;
+        return Connection.TRANSACTION_READ_COMMITTED;
     }
 
     int getResultSetHoldability() {
