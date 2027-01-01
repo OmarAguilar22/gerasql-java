@@ -54,7 +54,7 @@ public final class GeraSQL implements AutoCloseable {
     private ByteBuffer sobra = ByteBuffer.allocate(0);
 
     // Las filas de un SELECT o, en lo demás, el mensaje del servidor.
-    // INT llega como Integer, FLOAT como Double, BOOL como Boolean, BLOB como byte[] y lo demás como String
+    // INT llega como Integer, BIGINT como Long, FLOAT como Double, BOOL como Boolean, BLOB como byte[] y lo demás como String
     public record Resultado(List<Map<String, Object>> filas, String mensaje) {
     }
 
@@ -407,6 +407,7 @@ public final class GeraSQL implements AutoCloseable {
 
         return switch (tipo) {
             case "INT" -> Integer.valueOf(valor);
+            case "BIGINT" -> Long.valueOf(valor);
             case "FLOAT" -> Double.valueOf(valor);
             case "BOOL" -> Boolean.valueOf(valor);
             case "BLOB" -> HexFormat.of().parseHex(cadena(valor).substring(2));

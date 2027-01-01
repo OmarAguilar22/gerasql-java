@@ -37,6 +37,7 @@ final class Cursor {
     static int tipoJdbc(String tipo) {
         return switch (tipo.replaceFirst("\\(.*", "")) {
             case "INT" -> Types.INTEGER;
+            case "BIGINT" -> Types.BIGINT;
             case "FLOAT" -> Types.DOUBLE;
             case "DECIMAL" -> Types.DECIMAL;
             case "BOOL" -> Types.BOOLEAN;
@@ -358,6 +359,7 @@ final class Cursor {
         String getColumnClassName(int columna) throws SQLException {
             return (switch (columna(columna).tipo()) {
                 case "INT" -> Integer.class;
+                case "BIGINT" -> Long.class;
                 case "FLOAT" -> Double.class;
                 case "DECIMAL" -> BigDecimal.class;
                 case "BOOL" -> Boolean.class;
@@ -387,7 +389,7 @@ final class Cursor {
 
         boolean isSigned(int columna) throws SQLException {
             return switch (columna(columna).tipo()) {
-                case "INT", "FLOAT", "DECIMAL" -> true;
+                case "INT", "BIGINT", "FLOAT", "DECIMAL" -> true;
                 default -> false;
             };
         }

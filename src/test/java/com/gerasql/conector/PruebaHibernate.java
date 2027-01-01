@@ -146,6 +146,22 @@ public class PruebaHibernate {
             fabrica.close();
             comprobar(antes, estructura(origen));
 
+            // y añade la columna que falta
+            try (java.sql.Connection c = origen.getConnection(); java.sql.Statement s = c.createStatement()) {
+                s.execute("ALTER TABLE cliente DROP COLUMN visita");
+                s.execute("ALTER SEQUENCE cliente_id_seq RESTART WITH 3000000000");
+            }
+            abrir(origen, "update");
+            Cliente ultimo = new Cliente("Último", null, "2026-04-10");
+            ultimo.visita = LocalDateTime.of(2026, 5, 10, 9, 0);
+            en(em -> em.persist(ultimo));
+            en(em -> {
+                comprobar(3000000000L, ultimo.id);
+                comprobar(ultimo.visita, em.find(Cliente.class, 3000000000L).visita);
+                comprobar(null, em.find(Cliente.class, 1L).visita);
+            });
+            fabrica.close();
+
             // Recrea las tablas aunque se apunten unas a otras
             abrir(origen, "create-drop");
             en(em -> comprobar(0L, em.createQuery("select count(c) from Cliente c", Long.class).getSingleResult()));
